@@ -58,6 +58,8 @@ func main() {
 		err = cmdRun(os.Args[2:])
 	case "one":
 		err = cmdOne(os.Args[2:])
+	case "collatz":
+		err = cmdCollatz(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -88,6 +90,8 @@ Usage:
   minsky mul A B                 multiply on the one register
   minsky run FILE [name=N ...]   compile a register program and run it
   minsky one FILE                run a section 14.2 program
+  minsky collatz                 codes for every n below 1024
+  minsky collatz N               code of one positive integer
 
   -list     print the one-register program
   -limit N  maximum one-register steps (default %d)
@@ -115,6 +119,10 @@ A section 14.2 program is the machine itself:
 to the label when it is odd. jmp multiplies by 2 and divides by 2, with
 both successors aimed at the label. A listing line "/2 -> a | b" divides
 and goes to a when the division is exact, otherwise to b.
+
+collatz encodes the path from a positive integer down to 1. A 3n+1
+step is a 1 bit, a /2 step is a 0 bit, and the first step is the high
+bit. With no argument it surveys every n below 1024.
 `, defaultLimit)
 }
 
