@@ -20,12 +20,14 @@ const collatzBelow = 1024
 
 // Path is the Collatz trajectory of N down to 1, written as an integer.
 // A 3n+1 step writes a 1 bit. A /2 step writes a 0 bit. The first step is
-// the high bit. The path stops at 1, so the cycle 1 -> 4 -> 2 -> 1 is left
-// out. N = 1 has an empty path: Code is 0 and Steps is 0.
+// the high step bit. The path stops at 1, so the cycle 1 -> 4 -> 2 -> 1
+// is left out.
 //
-// Leading /2 steps are leading zeros of that integer, so Code depends only
-// on the odd part of N. Steps keeps those zeros. Ones counts 3n+1 steps.
-// Peak is the largest value the trajectory visits, including N.
+// Code is 2^Steps plus those step bits. The high bit is a guard, not a
+// step: it keeps a run of /2 steps at the start, which would otherwise be
+// leading zeros. N = 1 has no steps, so Code is the guard bit alone, 1.
+// Ones counts 3n+1 steps. Peak is the largest value the trajectory
+// visits, including N.
 type Path struct {
 	N     *big.Int
 	Code  *big.Int
@@ -49,7 +51,8 @@ func Encode(n *big.Int) (Path, error) {
 			return Path{}, fmt.Errorf("%s did not reach 1 within %d steps", n, maxCollatzSteps)
 		}
 		// Shift earlier steps up and write the new step in the low bit,
-		// so the first step ends as the high bit.
+		// so the first step ends as the high step bit. The guard is
+		// written above it after the path reaches 1.
 		code.Lsh(code, 1)
 		if x.Bit(0) == 0 {
 			x.Rsh(x, 1)
@@ -64,6 +67,8 @@ func Encode(n *big.Int) (Path, error) {
 		}
 		steps++
 	}
+	// The guard bit sits one place above the step bits.
+	code.SetBit(code, steps, 1)
 	return Path{
 		N:     new(big.Int).Set(n),
 		Code:  code,
@@ -73,16 +78,17 @@ func Encode(n *big.Int) (Path, error) {
 	}, nil
 }
 
-// Invert recovers the start of a path. steps counts leading zeros that
-// Code, as an integer, does not store. A low 0 undoes a /2 by doubling.
-// A low 1 undoes a 3n+1 step by (n-1)/3 when that result is a positive
-// odd integer. The low bit is the last step.
-func Invert(code *big.Int, steps int) (*big.Int, error) {
-	if code == nil || code.Sign() < 0 || steps < 0 {
+// Invert recovers the start of a code. The high bit is the guard and
+// the bits under it are the steps, low bit last. A 0 undoes a /2 by
+// doubling. A 1 undoes a 3n+1 step by (n-1)/3 when that result is a
+// positive odd integer.
+func Invert(code *big.Int) (*big.Int, error) {
+	if code == nil || code.Sign() <= 0 {
 		return nil, fmt.Errorf("bad collatz code")
 	}
-	if code.BitLen() > steps {
-		return nil, fmt.Errorf("code has %d bits and the path has %d", code.BitLen(), steps)
+	steps := code.BitLen() - 1
+	if code.Bit(steps) != 1 {
+		return nil, fmt.Errorf("missing guard bit")
 	}
 	x := big.NewInt(1)
 	three := big.NewInt(3)
@@ -130,11 +136,12 @@ func (p Path) String() string {
 	fmt.Fprintf(&b, "steps: %d\n", p.Steps)
 	fmt.Fprintf(&b, "3n+1 steps: %d\n", p.Ones)
 	fmt.Fprintf(&b, "/2 steps: %d\n", p.Steps-p.Ones)
-	bits := bitString(code, p.Steps)
-	if bits == "" {
-		bits = "(empty)"
+	fmt.Fprintf(&b, "bits: %s\n", bitString(code, p.Steps+1))
+	stepBits := bitString(code, p.Steps)
+	if stepBits == "" {
+		stepBits = "(none)"
 	}
-	fmt.Fprintf(&b, "bits: %s\n", bits)
+	fmt.Fprintf(&b, "step bits: %s\n", stepBits)
 	if p.N != nil && p.N.Sign() > 0 {
 		odd := new(big.Int).Set(p.N)
 		odd.Rsh(odd, odd.TrailingZeroBits())
@@ -154,15 +161,13 @@ type Survey struct {
 	Distinct int
 	Odds     int
 
+	Dup         []uint64
 	OddPartMiss []uint64
-	OddDup      []uint64
+	GuardMiss   []uint64
 	NotEven     []uint64
 	Adjacent    []uint64
 	InvertMiss  []uint64
-	Zero        []uint64 // inputs whose code is 0, in order
-
-	// ClassCount[k] is how many odd roots have k inputs below Below.
-	ClassCount []int
+	PowMiss     []uint64
 
 	MaxSteps   int
 	MaxStepsAt []uint64
@@ -182,13 +187,11 @@ func SurveyBelow(below int) (*Survey, error) {
 		return nil, fmt.Errorf("collatz bound must be at least 2")
 	}
 	s := &Survey{
-		Below:      below,
-		Paths:      make([]Path, below),
-		ClassCount: make([]int, 65),
-		Odds:       below / 2,
+		Below: below,
+		Paths: make([]Path, below),
+		Odds:  below / 2,
 	}
-	seenOdd := make(map[string]uint64, below/2)
-	all := make(map[string]struct{}, below/2)
+	all := make(map[string]struct{}, below)
 	steps := make([]int, 0, below-1)
 
 	for n := 1; n < below; n++ {
@@ -198,39 +201,41 @@ func SurveyBelow(below int) (*Survey, error) {
 		}
 		s.Paths[n] = p
 		steps = append(steps, p.Steps)
-		all[p.Code.String()] = struct{}{}
+		k := p.Code.String()
+		if _, ok := all[k]; ok {
+			s.Dup = append(s.Dup, uint64(n))
+		} else {
+			all[k] = struct{}{}
+		}
 
+		v2 := 0
 		m := n
 		for m%2 == 0 {
 			m /= 2
+			v2++
 		}
-		if p.Code.Cmp(s.Paths[m].Code) != 0 {
-			s.OddPartMiss = append(s.OddPartMiss, uint64(n))
-		}
-		if n%2 == 1 {
-			k := p.Code.String()
-			if _, ok := seenOdd[k]; ok {
-				s.OddDup = append(s.OddDup, uint64(n))
-			} else {
-				seenOdd[k] = uint64(n)
-			}
-			size := classSize(uint64(n), uint64(below))
-			if size < len(s.ClassCount) {
-				s.ClassCount[size]++
+		if v2 > 0 {
+			pn := payload(p.Code, p.Steps)
+			pm := payload(s.Paths[m].Code, s.Paths[m].Steps)
+			if pn.Cmp(pm) != 0 || p.Steps != s.Paths[m].Steps+v2 {
+				s.OddPartMiss = append(s.OddPartMiss, uint64(n))
 			}
 		}
-		if p.Code.Bit(0) == 1 {
+		if p.Code.BitLen() != p.Steps+1 || p.Code.Bit(p.Steps) != 1 {
+			s.GuardMiss = append(s.GuardMiss, uint64(n))
+		}
+		if n > 1 && p.Code.Bit(0) == 1 {
 			s.NotEven = append(s.NotEven, uint64(n))
+		}
+		if n&(n-1) == 0 && p.Code.Cmp(p.N) != 0 {
+			s.PowMiss = append(s.PowMiss, uint64(n))
 		}
 		if adjacentOnes(p.Code, p.Steps) {
 			s.Adjacent = append(s.Adjacent, uint64(n))
 		}
-		got, err := Invert(p.Code, p.Steps)
+		got, err := Invert(p.Code)
 		if err != nil || got.Cmp(p.N) != 0 {
 			s.InvertMiss = append(s.InvertMiss, uint64(n))
-		}
-		if p.Code.Sign() == 0 {
-			s.Zero = append(s.Zero, uint64(n))
 		}
 		s.noteMax(uint64(n), p)
 	}
@@ -270,6 +275,13 @@ func (s *Survey) noteMax(n uint64, p Path) {
 	}
 }
 
+// payload is the step bits of a code, with the guard bit cleared.
+func payload(code *big.Int, steps int) *big.Int {
+	p := new(big.Int).Set(code)
+	p.SetBit(p, steps, 0)
+	return p
+}
+
 func adjacentOnes(code *big.Int, steps int) bool {
 	for i := 0; i+1 < steps; i++ {
 		if code.Bit(i) == 1 && code.Bit(i+1) == 1 {
@@ -277,18 +289,6 @@ func adjacentOnes(code *big.Int, steps int) bool {
 		}
 	}
 	return false
-}
-
-// classSize is how many numbers of the form odd * 2^k lie below below.
-func classSize(odd, below uint64) int {
-	k := 0
-	for x := odd; x < below; x *= 2 {
-		k++
-		if x > (below-1)/2 {
-			break
-		}
-	}
-	return k
 }
 
 func pow2Below(below int) []uint64 {
@@ -304,11 +304,14 @@ func pow2Below(below int) []uint64 {
 }
 
 func (s *Survey) clean() bool {
-	return len(s.OddPartMiss) == 0 &&
-		len(s.OddDup) == 0 &&
+	return s.Distinct == s.Below-1 &&
+		len(s.Dup) == 0 &&
+		len(s.OddPartMiss) == 0 &&
+		len(s.GuardMiss) == 0 &&
 		len(s.NotEven) == 0 &&
 		len(s.Adjacent) == 0 &&
-		len(s.InvertMiss) == 0
+		len(s.InvertMiss) == 0 &&
+		len(s.PowMiss) == 0
 }
 
 // Report describes the survey.
@@ -317,41 +320,40 @@ func (s *Survey) Report() string {
 	last := s.Below - 1
 	fmt.Fprintf(&b, "Collatz codes for n from 1 to %d\n\n", last)
 	b.WriteString("A 3n+1 step writes a 1 bit. A /2 step writes a 0 bit. ")
-	b.WriteString("The first step is the high bit. The path stops at 1, ")
+	b.WriteString("The first step is the high step bit. The path stops at 1, ")
 	b.WriteString("which leaves out the cycle 1 -> 4 -> 2 -> 1. ")
-	b.WriteString("The bits form an integer, so /2 steps at the start are ")
-	b.WriteString("leading zeros and do not change the value.\n\n")
+	b.WriteString("A guard 1 is written above the step bits, so the integer is ")
+	b.WriteString("2^steps plus those bits. The guard keeps a run of /2 steps ")
+	b.WriteString("at the start.\n\n")
 
 	fmt.Fprintf(&b, "%d inputs produce %d codes.\n", last, s.Distinct)
-	if s.clean() && s.Distinct == s.Odds {
-		fmt.Fprintf(&b, "The %d odd inputs have %d different codes, one each. ", s.Odds, s.Distinct)
-		b.WriteString("Multiplying by 2 prepends a 0 bit and leaves the code unchanged, ")
-		b.WriteString("so each code is exactly one odd root and its multiples by powers of two ")
-		fmt.Fprintf(&b, "that stay below %d.\n", s.Below)
+	if s.clean() {
+		b.WriteString("Each input has its own code. ")
+		b.WriteString("Multiplying by 2 prepends a 0 under the guard and changes the code.\n")
 	} else {
-		b.WriteString("The odd-part picture does not hold for the whole range.\n")
-		writeMiss(&b, "code differs from the odd part", s.OddPartMiss)
-		writeMiss(&b, "odd input repeats a code", s.OddDup)
+		b.WriteString("The guarded codes do not match the one-to-one picture.\n")
+		writeMiss(&b, "repeated code", s.Dup)
+		writeMiss(&b, "step bits differ from the odd part", s.OddPartMiss)
+		writeMiss(&b, "guard bit is missing", s.GuardMiss)
 		writeMiss(&b, "code is odd", s.NotEven)
-		writeMiss(&b, "bits contain 11", s.Adjacent)
+		writeMiss(&b, "step bits contain 11", s.Adjacent)
 		writeMiss(&b, "inverse misses the input", s.InvertMiss)
+		writeMiss(&b, "power of two does not map to itself", s.PowMiss)
 	}
 
-	if sameUints(s.Zero, pow2Below(s.Below)) {
-		fmt.Fprintf(&b, "\nThe inputs with code 0 are the powers of two: %s\n", joinUints(s.Zero))
-	} else if len(s.Zero) == 0 {
-		b.WriteString("\nNo input has code 0.\n")
-	} else {
-		fmt.Fprintf(&b, "\nInputs with code 0: %s\n", joinUints(s.Zero))
+	if len(s.PowMiss) == 0 {
+		fmt.Fprintf(&b, "\nThe powers of two map to themselves: %s\n", joinUints(pow2Below(s.Below)))
+		b.WriteString("Their paths are only /2 steps, so the bits under the guard are zeros.\n")
 	}
 
 	if s.clean() {
-		b.WriteString("\nThe low bit is 0 because the path arrives at 1 from 2 by /2, so every code is even. ")
-		b.WriteString("A 3n+1 step is applied only to an odd input and produces an even value, ")
-		b.WriteString("so a 1 bit is followed by a 0 and the bits never contain 11. ")
-		b.WriteString("Reading the bits from the low end recovers the input: ")
-		b.WriteString("0 doubles, and 1 replaces n with (n-1)/3 when that is a positive odd integer. ")
-		b.WriteString("An odd input greater than 1 starts with 3n+1, so its high bit is 1 and the integer keeps every step.\n")
+		b.WriteString("\nThe guard bit is the high bit, and its position is the number of steps. ")
+		b.WriteString("For n > 1 the low bit is 0, because the path arrives at 1 from 2 by /2. ")
+		b.WriteString("The code of 1 is the guard bit alone. ")
+		b.WriteString("Under the guard, a 1 bit is followed by a 0, because a 3n+1 step produces an even value. ")
+		b.WriteString("Clearing the guard and the leading zeros leaves the step bits of the odd part. ")
+		b.WriteString("Reading the bits under the guard from the low end recovers the input: ")
+		b.WriteString("0 doubles, and 1 replaces n with (n-1)/3 when that is a positive odd integer.\n")
 	}
 
 	b.WriteString("\nexamples:\n")
@@ -359,29 +361,6 @@ func (s *Survey) Report() string {
 		if n < s.Below {
 			writeExample(&b, s.Paths[n])
 		}
-	}
-
-	fmt.Fprintf(&b, "\ncodes grouped by how many inputs below %d produce them:\n", s.Below)
-	for size := len(s.ClassCount) - 1; size >= 1; size-- {
-		count := s.ClassCount[size]
-		if count == 0 {
-			continue
-		}
-		noun := "inputs"
-		if size == 1 {
-			noun = "input"
-		}
-		fmt.Fprintf(&b, "  %2d %s: %s", size, noun, plural(count, "code"))
-		roots := s.rootsOfSize(size)
-		if len(roots) == 1 {
-			fmt.Fprintf(&b, " (root %d)", roots[0])
-		} else if len(roots) <= 6 {
-			fmt.Fprintf(&b, " (roots %s)", joinUints(roots))
-		}
-		b.WriteByte('\n')
-	}
-	if note := s.doublingNote(); note != "" {
-		b.WriteString(note)
 	}
 
 	fmt.Fprintf(&b, "\nstep counts: median %d, maximum %d at %s\n",
@@ -405,47 +384,6 @@ func (s *Survey) Report() string {
 		}
 	}
 	return b.String()
-}
-
-func (s *Survey) rootsOfSize(size int) []uint64 {
-	var roots []uint64
-	limit := uint64(s.Below)
-	for n := uint64(1); n < limit; n += 2 {
-		if classSize(n, limit) == size {
-			roots = append(roots, n)
-		}
-	}
-	return roots
-}
-
-// doublingNote describes a run of class sizes whose code counts double
-// at each shorter class, down to classes of one input.
-func (s *Survey) doublingNote() string {
-	maxSize := 0
-	for size := len(s.ClassCount) - 1; size >= 1; size-- {
-		if s.ClassCount[size] > 0 {
-			maxSize = size
-			break
-		}
-	}
-	start := 0
-	for size := maxSize; size > 2; size-- {
-		ok := true
-		for z := size; z > 1; z-- {
-			if s.ClassCount[z]*2 != s.ClassCount[z-1] {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			start = size
-			break
-		}
-	}
-	if start == 0 {
-		return ""
-	}
-	return fmt.Sprintf("From %d inputs per code down to 1, the number of codes doubles at each step.\n", start)
 }
 
 func (s *Survey) writePeakLinks(b *strings.Builder) {
@@ -495,23 +433,20 @@ func (s *Survey) writeBuckets(b *strings.Builder) {
 
 func writeExample(b *strings.Builder, p Path) {
 	fmt.Fprintf(b, "  %4d -> %s\n", p.N.Uint64(), p.Code)
+	bits := bitString(p.Code, p.Steps+1)
+	if p.Steps > 48 {
+		fmt.Fprintf(b, "         %d steps, %d of them 3n+1\n", p.Steps, p.Ones)
+		return
+	}
 	if p.Steps == 0 {
-		b.WriteString("         0 steps\n")
+		fmt.Fprintf(b, "         0 steps  %s\n", bits)
 		return
 	}
-	if p.Steps <= 48 {
-		fmt.Fprintf(b, "         %s  %s\n", plural(p.Steps, "step"), bitString(p.Code, p.Steps))
-		return
-	}
-	fmt.Fprintf(b, "         %d steps, %d of them 3n+1\n", p.Steps, p.Ones)
+	fmt.Fprintf(b, "         %s  %s\n", plural(p.Steps, "step"), bits)
 }
 
 func writeBits(b *strings.Builder, n uint64, p Path) {
-	bits := bitString(p.Code, p.Steps)
-	if bits == "" {
-		bits = "(empty)"
-	}
-	fmt.Fprintf(b, "  %d (%d steps): %s\n", n, p.Steps, bits)
+	fmt.Fprintf(b, "  %d (%d steps): %s\n", n, p.Steps, bitString(p.Code, p.Steps+1))
 }
 
 func writeMiss(b *strings.Builder, what string, ns []uint64) {

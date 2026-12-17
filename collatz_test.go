@@ -11,18 +11,19 @@ import (
 )
 
 func TestCollatzBits(t *testing.T) {
+	// bits includes the leading guard 1. The step bits are the rest.
 	cases := []struct {
 		n, code int64
 		bits    string
 	}{
-		{1, 0, ""},
-		{2, 0, "0"},
-		{3, 80, "1010000"},
-		{4, 0, "00"},
-		{5, 16, "10000"},
-		{6, 80, "01010000"},
-		{7, 43280, "1010100100010000"},
-		{8, 0, "000"},
+		{1, 1, "1"},
+		{2, 2, "10"},
+		{3, 208, "11010000"},
+		{4, 4, "100"},
+		{5, 48, "110000"},
+		{6, 336, "101010000"},
+		{7, 108816, "11010100100010000"},
+		{8, 8, "1000"},
 	}
 	for _, c := range cases {
 		p, err := Encode(big.NewInt(c.n))
@@ -30,13 +31,16 @@ func TestCollatzBits(t *testing.T) {
 			t.Fatal(err)
 		}
 		eq(t, "code", p.Code, big.NewInt(c.code))
-		if p.Steps != len(c.bits) {
-			t.Fatalf("%d steps = %d, want %d", c.n, p.Steps, len(c.bits))
+		if p.Steps != len(c.bits)-1 {
+			t.Fatalf("%d steps = %d, want %d", c.n, p.Steps, len(c.bits)-1)
 		}
-		if got := bitString(p.Code, p.Steps); got != c.bits {
+		if got := bitString(p.Code, p.Steps+1); got != c.bits {
 			t.Fatalf("%d bits = %s, want %s", c.n, got, c.bits)
 		}
-		got, err := Invert(p.Code, p.Steps)
+		if got := bitString(p.Code, p.Steps); got != c.bits[1:] {
+			t.Fatalf("%d step bits = %s, want %s", c.n, got, c.bits[1:])
+		}
+		got, err := Invert(p.Code)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,9 +56,13 @@ func TestCollatzBits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 9 goes to 7 in three steps, 1 then two divisions, and then follows 7.
+	// The guard bit sits above that whole string.
 	want9 := "100" + bitString(p7.Code, p7.Steps)
 	if got := bitString(p9.Code, p9.Steps); got != want9 {
-		t.Fatalf("9 bits = %s, want %s", got, want9)
+		t.Fatalf("9 step bits = %s, want %s", got, want9)
+	}
+	if got := bitString(p9.Code, p9.Steps+1); got != "1"+want9 {
+		t.Fatalf("9 bits = %s", got)
 	}
 	if p7.Peak.Cmp(big.NewInt(52)) != 0 {
 		t.Fatalf("7 peaks at %s", p7.Peak)
@@ -77,8 +85,15 @@ func TestCollatz27(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bitString(p.Code, p.Steps) != bits {
-		t.Fatal("27 bits differ from the oracle")
+		t.Fatal("27 step bits differ from the oracle")
 	}
+	if bitString(p.Code, p.Steps+1) != "1"+bits {
+		t.Fatal("27 guard bit missing")
+	}
+	want := new(big.Int)
+	want.SetString(bits, 2)
+	want.SetBit(want, len(bits), 1)
+	eq(t, "27 code", p.Code, want)
 	if p.Peak.Int64() != peak {
 		t.Fatalf("peak %s", p.Peak)
 	}
@@ -94,15 +109,19 @@ func TestCollatzRejects(t *testing.T) {
 	if _, err := Encode(nil); err == nil {
 		t.Fatal("nil")
 	}
-	if _, err := Invert(nil, 1); err == nil {
+	if _, err := Invert(nil); err == nil {
 		t.Fatal("nil code")
 	}
-	// 11 is two 3n+1 steps in a row. The low 1 does not undo from 1.
-	if _, err := Invert(big.NewInt(3), 2); err == nil {
+	if _, err := Invert(big.NewInt(0)); err == nil {
+		t.Fatal("zero code")
+	}
+	// 0b11 is a guard bit over a single 3n+1 step. That step does not
+	// undo from 1. 0b111 is a guard over two 3n+1 steps.
+	if _, err := Invert(big.NewInt(3)); err == nil {
 		t.Fatal("bits 11")
 	}
-	if _, err := Invert(big.NewInt(2), 1); err == nil {
-		t.Fatal("code longer than the path")
+	if _, err := Invert(big.NewInt(7)); err == nil {
+		t.Fatal("bits 111")
 	}
 }
 
@@ -117,8 +136,17 @@ func TestCollatzOracle(t *testing.T) {
 			t.Fatal(err)
 		}
 		if bitString(p.Code, p.Steps) != bits {
-			t.Fatalf("%d bits differ", n)
+			t.Fatalf("%d step bits differ", n)
 		}
+		if bitString(p.Code, p.Steps+1) != "1"+bits {
+			t.Fatalf("%d guard bit missing", n)
+		}
+		want := new(big.Int)
+		if bits != "" {
+			want.SetString(bits, 2)
+		}
+		want.SetBit(want, len(bits), 1)
+		eq(t, "code", p.Code, want)
 		if p.Peak.Int64() != peak {
 			t.Fatalf("%d peak %s, oracle %d", n, p.Peak, peak)
 		}
@@ -126,7 +154,7 @@ func TestCollatzOracle(t *testing.T) {
 		if p.Ones != ones {
 			t.Fatalf("%d ones %d, want %d", n, p.Ones, ones)
 		}
-		got, err := Invert(p.Code, p.Steps)
+		got, err := Invert(p.Code)
 		if err != nil {
 			t.Fatalf("%d invert: %v", n, err)
 		}
@@ -139,19 +167,16 @@ func TestCollatzSurvey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Distinct != 4 || s.Odds != 4 {
-		t.Fatalf("distinct %d odds %d", s.Distinct, s.Odds)
+	if s.Distinct != 7 || s.Odds != 4 || !s.clean() {
+		t.Fatalf("distinct %d odds %d clean %v", s.Distinct, s.Odds, s.clean())
 	}
-	if !sameUints(s.Zero, []uint64{1, 2, 4}) {
-		t.Fatalf("zeros %v", s.Zero)
-	}
-	// Classes: {1,2,4}, {3,6}, {5}, {7}.
-	if s.ClassCount[3] != 1 || s.ClassCount[2] != 1 || s.ClassCount[1] != 2 {
-		t.Fatalf("classes %v", s.ClassCount)
-	}
+	eq(t, "code 1", s.Paths[1].Code, big.NewInt(1))
+	eq(t, "code 3", s.Paths[3].Code, big.NewInt(208))
+	eq(t, "code 6", s.Paths[6].Code, big.NewInt(336))
 	if s.MaxSteps != 16 || !sameUints(s.MaxStepsAt, []uint64{7}) {
 		t.Fatalf("max steps %d at %v", s.MaxSteps, s.MaxStepsAt)
 	}
+	eq(t, "max code", s.MaxCode, big.NewInt(108816))
 	// Sorted steps 0,1,2,5,7,8,16. The middle is 5.
 	if s.MedianSteps != 5 {
 		t.Fatalf("median %d", s.MedianSteps)
@@ -164,42 +189,39 @@ func TestCollatzSurvey(t *testing.T) {
 	if s.Below != 1024 || len(s.Paths) != 1024 {
 		t.Fatalf("bound %d paths %d", s.Below, len(s.Paths))
 	}
-	if s.Odds != 512 || s.Distinct != 512 {
+	if s.Odds != 512 || s.Distinct != 1023 {
 		t.Fatalf("distinct %d odds %d", s.Distinct, s.Odds)
 	}
 	if !s.clean() {
-		t.Fatalf("misses odd-part %v dup %v odd-code %v adjacent %v invert %v",
-			s.OddPartMiss, s.OddDup, s.NotEven, s.Adjacent, s.InvertMiss)
-	}
-	if !sameUints(s.Zero, pow2Below(1024)) {
-		t.Fatalf("zeros %v", s.Zero)
+		t.Fatalf("misses dup %v odd-part %v guard %v odd-code %v adjacent %v invert %v pow %v",
+			s.Dup, s.OddPartMiss, s.GuardMiss, s.NotEven, s.Adjacent, s.InvertMiss, s.PowMiss)
 	}
 
-	wantClass := make([]int, 65)
-	covered := 0
 	codes := map[string]uint64{}
 	var maxSteps int
 	var maxAt []uint64
 	for n := 1; n < 1024; n++ {
+		v2 := 0
 		m := n
 		for m%2 == 0 {
 			m /= 2
+			v2++
 		}
-		if s.Paths[n].Code.Cmp(s.Paths[m].Code) != 0 {
-			t.Fatalf("%d code differs from %d", n, m)
+		pn := payload(s.Paths[n].Code, s.Paths[n].Steps)
+		pm := payload(s.Paths[m].Code, s.Paths[m].Steps)
+		if pn.Cmp(pm) != 0 || s.Paths[n].Steps != s.Paths[m].Steps+v2 {
+			t.Fatalf("%d step bits differ from %d", n, m)
 		}
-		if n%2 == 1 {
-			k := s.Paths[n].Code.String()
-			if prev, ok := codes[k]; ok {
-				t.Fatalf("%d and %d share a code", prev, n)
-			}
-			codes[k] = uint64(n)
-			size := 0
-			for x := n; x < 1024; x *= 2 {
-				size++
-			}
-			wantClass[size]++
-			covered += size
+		if n&(n-1) == 0 && s.Paths[n].Code.Cmp(big.NewInt(int64(n))) != 0 {
+			t.Fatalf("%d -> %s", n, s.Paths[n].Code)
+		}
+		k := s.Paths[n].Code.String()
+		if prev, ok := codes[k]; ok {
+			t.Fatalf("%d and %d share a code", prev, n)
+		}
+		codes[k] = uint64(n)
+		if s.Paths[n].Code.BitLen() != s.Paths[n].Steps+1 {
+			t.Fatalf("%d guard position", n)
 		}
 		if s.Paths[n].Steps > maxSteps {
 			maxSteps = s.Paths[n].Steps
@@ -208,13 +230,8 @@ func TestCollatzSurvey(t *testing.T) {
 			maxAt = append(maxAt, uint64(n))
 		}
 	}
-	if covered != 1023 || len(codes) != 512 {
-		t.Fatalf("covered %d codes %d", covered, len(codes))
-	}
-	for size, count := range wantClass {
-		if s.ClassCount[size] != count {
-			t.Fatalf("size %d: %d, want %d", size, s.ClassCount[size], count)
-		}
+	if len(codes) != 1023 {
+		t.Fatalf("codes %d", len(codes))
 	}
 	if s.MaxSteps != maxSteps || !sameUints(s.MaxStepsAt, maxAt) {
 		t.Fatalf("max steps %d at %v, want %d at %v", s.MaxSteps, s.MaxStepsAt, maxSteps, maxAt)
@@ -237,17 +254,12 @@ func TestCollatzSurvey(t *testing.T) {
 	if !reaches(937, 703) {
 		t.Fatal("937 should pass through 703")
 	}
-	// 1 is the only root with 10 multiples below 1024: 2^0 .. 2^9.
-	if s.ClassCount[10] != 1 || classSize(1, 1024) != 10 || classSize(3, 1024) != 9 {
-		t.Fatalf("class 10 %d", s.ClassCount[10])
-	}
 
 	text := s.Report()
 	for _, needle := range []string{
-		"1023 inputs produce 512 codes",
-		"1010000",
-		"The inputs with code 0 are the powers of two",
-		"From 9 inputs per code down to 1, the number of codes doubles at each step.",
+		"1023 inputs produce 1023 codes",
+		"11010000",
+		"The powers of two map to themselves",
 		"937 passes through 703",
 	} {
 		if !strings.Contains(text, needle) {
@@ -259,8 +271,8 @@ func TestCollatzSurvey(t *testing.T) {
 	}
 }
 
-// collatzOracle is an independent forward path. The bit string is written
-// in step order, which is high bit first in Encode.
+// collatzOracle is an independent forward path. The bit string is the
+// step bits in order, which Encode stores under the guard bit.
 func collatzOracle(n int64) (bits string, peak int64, err error) {
 	if n <= 0 {
 		return "", 0, errPositive

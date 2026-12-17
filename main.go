@@ -122,7 +122,8 @@ and goes to a when the division is exact, otherwise to b.
 
 collatz encodes the path from a positive integer down to 1. A 3n+1
 step is a 1 bit, a /2 step is a 0 bit, and the first step is the high
-bit. With no argument it surveys every n below 1024.
+step bit. A guard 1 is written above those bits. With no argument it
+surveys every n below 1024.
 `, defaultLimit)
 }
 
