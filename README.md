@@ -57,6 +57,8 @@ minsky add A B                 add on the one register
 minsky mul A B                 multiply on the one register
 minsky run FILE [name=N ...]   compile a register program and run it
 minsky one FILE                run a section 14.2 program
+minsky collatz                 codes for every n below 1024
+minsky collatz N               code of one positive integer
 ```
 
 Flags go before the program.
@@ -130,3 +132,43 @@ done: halt'
 | mul 2*3 | `R = 2^108` | 129 | 9,099,836 | `z = 6`, `R = 2^62500` |
 
 `2^62500` is `2^r` with `r = 2^2 * 5^6`. The exponent of 5 is `z`.
+
+## Collatz codes
+
+`minsky collatz` writes the path from a positive integer down to 1 as an integer. A `3n+1` step is a 1 bit and a `/2` step is a 0 bit. The first step is the high step bit. The path stops at 1, so the cycle `1 -> 4 -> 2 -> 1` is left out. A guard 1 sits above the step bits, and the code is `2^steps` plus those bits.
+
+The powers of two map to themselves. Every other `n` from 1 to 1024 has a code larger than `n`. Those 1013 images are the one-step codes.
+
+Let α be the number of `3n+1` steps and β the number of `/2` steps. Each one-step code stands at the crossing of an odd-step curve and an even-step curve:
+
+```text
+c_α(x) = 6^α * x
+c_β(x) = 2^(β * log3(6)) / x^log3(2)
+```
+
+`log3(2) = ln 2 / ln 3` is about 0.6309. On a log scale for the code, `c_α` leaves 0 and levels off. `c_β` falls from infinity toward 0.
+
+The curves meet at one positive point:
+
+```text
+x = 2^β / 3^α
+c = 2^(α+β)
+```
+
+That height is the guard. The code is the guard with the step bits written underneath, so it sits in the octave just above the crossing. The start `n` lies just to the left of `x`. The `+1` in each `3n+1` step collects into a positive integer δ:
+
+```text
+3^α * n + δ = 2^β
+```
+
+| n | α | β | identity | crossing | code |
+|---|---:|---:|---|---|---:|
+| 5 | 1 | 4 | `3*5 + 1 = 16` | `(16/3, 32)` | 48 |
+| 3 | 2 | 5 | `9*3 + 5 = 32` | `(32/9, 128)` | 208 |
+| 7 | 5 | 11 | `243*7 + 347 = 2048` | `(2048/243, 65536)` | 108816 |
+
+The path of 5 is one `3n+1` step and four `/2` steps. The code 48 is `32 + 16`, guard plus step bits `10000`.
+
+For every `n` from 1 to 1024 the step count is `ceil(log2(6^α * n))`. For the 1013 one-step codes the fractional part left by that logarithm stays below 0.326, so `n` stays above 79% of the crossing's `x`. The code is less than `5/3` of the crossing height. The largest ratio belongs to 1023.
+
+`collatz-curves.png` draws the curves for α = 1, 2, 5 and β = 4, 5, 6, 11 through `n` from 0 to 48. Black points are the crossings at `2^(α+β)`. Orange points are the codes.
