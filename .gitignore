@@ -5,6 +5,7 @@
 *.out
 coverage.*
 *.coverprofile
+lean/.lake/
 
 # Go workspace files are local
 go.work
