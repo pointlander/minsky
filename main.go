@@ -60,6 +60,8 @@ func main() {
 		err = cmdOne(os.Args[2:])
 	case "collatz":
 		err = cmdCollatz(os.Args[2:])
+	case "factors":
+		err = cmdFactors(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -92,6 +94,8 @@ Usage:
   minsky one FILE                run a section 14.2 program
   minsky collatz                 codes for every n below 1024
   minsky collatz N               code of one positive integer
+  minsky factors                 factors of 2 in n+1 for multiples of 3 below 1024
+  minsky factors N               factors of 2 in N+1, when 3 divides N
 
   -list     print the one-register program
   -limit N  maximum one-register steps (default %d)
@@ -124,6 +128,10 @@ collatz encodes the path from a positive integer down to 1. A 3n+1
 step is a 1 bit, a /2 step is a 0 bit, and the first step is the high
 step bit. A guard 1 is written above those bits. With no argument it
 surveys every n below 1024.
+
+factors counts how many times 2 divides n+1 when 3 divides n. With no
+argument it surveys every positive multiple of 3 below 1024, then the
+256 consecutive multiples from 3 through 768.
 `, defaultLimit)
 }
 
