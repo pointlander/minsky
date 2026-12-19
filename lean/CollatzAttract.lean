@@ -6,9 +6,9 @@ compact invariant set that is fractal and on which the motion is chaotic.
 A finite cycle is not one. What is proved here is the fact that holds:
 whole infinite families are pulled onto one common tail.
 
-Every positive integer below 1024 reaches 1. So does every product of one
+Every positive integer up to 10^6 reaches 1. So does every product of one
 of those integers with a power of two, and so does every integer that
-reaches any positive integer below 1024.
+reaches any positive integer up to 10^6.
 -/
 
 namespace Collatz
@@ -135,11 +135,11 @@ def hitsOne : Nat → Nat → Bool
   | 0, _ => false
   | fuel + 1, n => if n = 1 then true else hitsOne fuel (step n)
 
-/-- Checks `start`, `start + 1`, …, `start + count - 1`. -/
-def allFrom (fuel start count : Nat) : Bool :=
-  match count with
-  | 0 => true
-  | c + 1 => hitsOne fuel (start + c) && allFrom fuel start c
+/-- True when every `n` with `lo ≤ n < hi` reaches 1 in fewer than `fuel` steps. -/
+def hitsRange (fuel lo hi : Nat) : Bool :=
+  if hi ≤ lo then true
+  else if hitsOne fuel lo then hitsRange fuel (lo + 1) hi else false
+termination_by hi - lo
 
 theorem hitsOne_reaches (fuel n : Nat) (h : hitsOne fuel n = true) : reaches n 1 := by
   induction fuel generalizing n with
@@ -152,50 +152,55 @@ theorem hitsOne_reaches (fuel n : Nat) (h : hitsOne fuel n = true) : reaches n 1
       simp only [hitsOne, hn] at h
       exact h
 
-theorem allFrom_hits (fuel start count n : Nat)
-    (h : allFrom fuel start count = true)
-    (hlo : start ≤ n) (hhi : n < start + count) :
+theorem hitsRange_hits (fuel lo hi n : Nat)
+    (h : hitsRange fuel lo hi = true) (hlo : lo ≤ n) (hhi : n < hi) :
     hitsOne fuel n = true := by
-  induction count generalizing n with
-  | zero => omega
-  | succ count ih =>
-    simp only [allFrom, Bool.and_eq_true] at h
-    obtain ⟨hhead, htail⟩ := h
-    by_cases hn : n = start + count
-    · rw [hn]; exact hhead
-    · exact ih n htail hlo (by omega)
+  induction hdiff : hi - lo generalizing lo n with
+  | zero =>
+    have : hi ≤ lo := Nat.sub_eq_zero_iff_le.mp hdiff
+    omega
+  | succ d ih =>
+    rw [hitsRange] at h
+    have hnot : ¬ hi ≤ lo := by omega
+    simp only [hnot, ite_false] at h
+    by_cases hhead : hitsOne fuel lo = true
+    · simp only [hhead, ite_true] at h
+      by_cases hn : n = lo
+      · simpa [hn] using hhead
+      · exact ih (lo + 1) n h (by omega) hhi (by omega)
+    · simp only [hhead] at h
+      cases h
 
 /-
-The longest unaccelerated path below 1024 has 178 steps, at 871.
-`hitsOne` spends one unit of fuel on the final observation that the value is 1,
-so 179 would do. The certificate uses 200.
-Checking all 1023 values in one reduction needs a higher recursion limit.
+The longest unaccelerated path for a positive integer up to 10^6 has 524
+steps, at 837799. `hitsOne` spends one unit of fuel observing the final 1,
+so the certificate uses 525. It is evaluated by compiling `hitsRange` and running it.
 -/
-set_option maxRecDepth 200000 in
-theorem below_1024_hits : allFrom 200 1 1023 = true := by
-  decide
+theorem le_million_hits : hitsRange 525 1 (10 ^ 6 + 1) = true := by
+  native_decide
 
-theorem positive_below_1024_reaches_one (n : Nat) (h0 : 0 < n) (hlt : n < 1024) :
+theorem positive_le_million_reaches_one (n : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 6) :
     reaches n 1 :=
-  hitsOne_reaches 200 n (allFrom_hits 200 1 1023 n below_1024_hits (by omega) (by omega))
+  hitsOne_reaches 525 n
+    (hitsRange_hits 525 1 (10 ^ 6 + 1) n le_million_hits (by omega) (by omega))
 
-theorem below_1024_ray_reaches_one (n k : Nat) (h0 : 0 < n) (hlt : n < 1024) :
+theorem le_million_ray_reaches_one (n k : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 6) :
     reaches (n * 2 ^ k) 1 :=
-  reaches_one_of_kernel (positive_below_1024_reaches_one n h0 hlt) k
+  reaches_one_of_kernel (positive_le_million_reaches_one n h0 hle) k
 
-theorem reaches_one_through_below_1024 {a n : Nat} (h0 : 0 < n) (hlt : n < 1024)
+theorem reaches_one_through_le_million {a n : Nat} (h0 : 0 < n) (hle : n ≤ 10 ^ 6)
     (h : reaches a n) : reaches a 1 :=
-  reaches_trans h (positive_below_1024_reaches_one n h0 hlt)
+  reaches_trans h (positive_le_million_reaches_one n h0 hle)
 
 /-- `4s+1` reaches 1 whenever `3s+1` does. Three steps carry the first onto the second. -/
 theorem class_four_reaches_one {s : Nat} (h : reaches (3 * s + 1) 1) :
     reaches (4 * s + 1) 1 :=
   reaches_trans ⟨3, class_four_s_plus_one s⟩ h
 
-/-- `1025` is the first odd integer outside the checked range. It meets `769` in three steps. -/
+/-- `1025` meets `769` in three steps. -/
 theorem reaches_1025 : reaches 1025 1 := by
   have h : iter 3 1025 = 769 := by decide
-  exact reaches_one_through_below_1024 (by omega) (by omega) ⟨3, h⟩
+  exact reaches_one_through_le_million (by omega) (by omega) ⟨3, h⟩
 
 /-- `1365 = 4 * 341 + 1` meets `2^10` by the `4s+1` rule. -/
 theorem reaches_1365 : reaches 1365 1 := by
