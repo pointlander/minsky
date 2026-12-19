@@ -172,3 +172,34 @@ The path of 5 is one `3n+1` step and four `/2` steps. The code 48 is `32 + 16`, 
 For every `n` from 1 to 1024 the step count is `ceil(log2(6^α * n))`. For the 1013 one-step codes the fractional part left by that logarithm stays below 0.326, so `n` stays above 79% of the crossing's `x`. The code is less than `5/3` of the crossing height. The largest ratio belongs to 1023.
 
 `collatz-curves.png` draws the curves for α = 1, 2, 5 and β = 4, 5, 6, 11 through `n` from 0 to 48. Black points are the crossings at `2^(α+β)`. Orange points are the codes.
+
+## Factors of 2 in 3n+1
+
+For odd `n`, the number `3n+1` is even. It has at least two factors of 2 when `n` is 1 more than a multiple of 4, and exactly one factor of 2 when `n` is 3 more than a multiple of 4. The odd inputs alternate between those two classes, starting at `n = 1`.
+
+Let `T` be how many odd inputs have been counted, `n = 1, 3, 5, ...`. The share with at least two factors of 2 is
+
+```text
+f(T) = ceil(T/2) / T
+```
+
+When `T` is even, `f(T) = 1/2`. When `T` is odd, the share lies on the curve
+
+```text
+f(T) = 1/2 + 1/(2T)
+```
+
+That is the convergence to 1/2. The last odd input on an odd count is `n = 2T - 1`, and the same curve is
+
+```text
+f(n) = 1/2 + 1/(n+1)
+```
+
+| last odd n | T | share |
+|---:|---:|---|
+| 1 | 1 | `1/2 + 1/2 = 1` |
+| 341 | 171 | `1/2 + 1/342 = 86/171` |
+| 999997 | 499999 | `1/2 + 1/999998` |
+| 999999 | 500000 | `1/2` |
+
+`factors.png` draws `3n+1` for the 171 odd `n` with `3n` below 1024. The last of those is `n = 341`, so the share on the plot is the curve at `T = 171`. At one million, `T = 500000` is even and the share has met 1/2. The curve one odd input earlier is `1/2 + 1/999998`.
