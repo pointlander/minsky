@@ -5,6 +5,10 @@ The cycle 1 → 4 → 2 → 1 is a periodic orbit. A strange attractor is a
 compact invariant set that is fractal and on which the motion is chaotic.
 A finite cycle is not one. What is proved here is the fact that holds:
 whole infinite families are pulled onto one common tail.
+
+Every positive integer below 1024 reaches 1. So does every product of one
+of those integers with a power of two, and so does every integer that
+reaches any positive integer below 1024.
 -/
 
 namespace Collatz
@@ -125,5 +129,81 @@ theorem six_meets_three : step 6 = 3 := by
 
 theorem six_meets_five : iter 3 6 = 5 := by
   decide
+
+/-- True when `n` reaches 1 in fewer than `fuel` steps. -/
+def hitsOne : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel + 1, n => if n = 1 then true else hitsOne fuel (step n)
+
+/-- Checks `start`, `start + 1`, …, `start + count - 1`. -/
+def allFrom (fuel start count : Nat) : Bool :=
+  match count with
+  | 0 => true
+  | c + 1 => hitsOne fuel (start + c) && allFrom fuel start c
+
+theorem hitsOne_reaches (fuel n : Nat) (h : hitsOne fuel n = true) : reaches n 1 := by
+  induction fuel generalizing n with
+  | zero => simp [hitsOne] at h
+  | succ fuel ih =>
+    by_cases hn : n = 1
+    · exact ⟨0, by simp [iter, hn]⟩
+    · apply reaches_of_step
+      apply ih
+      simp only [hitsOne, hn] at h
+      exact h
+
+theorem allFrom_hits (fuel start count n : Nat)
+    (h : allFrom fuel start count = true)
+    (hlo : start ≤ n) (hhi : n < start + count) :
+    hitsOne fuel n = true := by
+  induction count generalizing n with
+  | zero => omega
+  | succ count ih =>
+    simp only [allFrom, Bool.and_eq_true] at h
+    obtain ⟨hhead, htail⟩ := h
+    by_cases hn : n = start + count
+    · rw [hn]; exact hhead
+    · exact ih n htail hlo (by omega)
+
+/-
+The longest unaccelerated path below 1024 has 178 steps, at 871.
+`hitsOne` spends one unit of fuel on the final observation that the value is 1,
+so 179 would do. The certificate uses 200.
+Checking all 1023 values in one reduction needs a higher recursion limit.
+-/
+set_option maxRecDepth 200000 in
+theorem below_1024_hits : allFrom 200 1 1023 = true := by
+  decide
+
+theorem positive_below_1024_reaches_one (n : Nat) (h0 : 0 < n) (hlt : n < 1024) :
+    reaches n 1 :=
+  hitsOne_reaches 200 n (allFrom_hits 200 1 1023 n below_1024_hits (by omega) (by omega))
+
+theorem below_1024_ray_reaches_one (n k : Nat) (h0 : 0 < n) (hlt : n < 1024) :
+    reaches (n * 2 ^ k) 1 :=
+  reaches_one_of_kernel (positive_below_1024_reaches_one n h0 hlt) k
+
+theorem reaches_one_through_below_1024 {a n : Nat} (h0 : 0 < n) (hlt : n < 1024)
+    (h : reaches a n) : reaches a 1 :=
+  reaches_trans h (positive_below_1024_reaches_one n h0 hlt)
+
+/-- `4s+1` reaches 1 whenever `3s+1` does. Three steps carry the first onto the second. -/
+theorem class_four_reaches_one {s : Nat} (h : reaches (3 * s + 1) 1) :
+    reaches (4 * s + 1) 1 :=
+  reaches_trans ⟨3, class_four_s_plus_one s⟩ h
+
+/-- `1025` is the first odd integer outside the checked range. It meets `769` in three steps. -/
+theorem reaches_1025 : reaches 1025 1 := by
+  have h : iter 3 1025 = 769 := by decide
+  exact reaches_one_through_below_1024 (by omega) (by omega) ⟨3, h⟩
+
+/-- `1365 = 4 * 341 + 1` meets `2^10` by the `4s+1` rule. -/
+theorem reaches_1365 : reaches 1365 1 := by
+  have h : 3 * 341 + 1 = 2 ^ 10 := by omega
+  have hpow : reaches (2 ^ 10) 1 := two_pow_reaches_one 10
+  rw [← h] at hpow
+  have : reaches (4 * 341 + 1) 1 := class_four_reaches_one hpow
+  have hnum : 4 * 341 + 1 = 1365 := by omega
+  rwa [hnum] at this
 
 end Collatz
