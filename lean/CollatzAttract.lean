@@ -6,9 +6,9 @@ compact invariant set that is fractal and on which the motion is chaotic.
 A finite cycle is not one. What is proved here is the fact that holds:
 whole infinite families are pulled onto one common tail.
 
-Every positive integer up to 10^6 reaches 1. So does every product of one
+Every positive integer up to 10^9 reaches 1. So does every product of one
 of those integers with a power of two, and so does every integer that
-reaches any positive integer up to 10^6.
+reaches any positive integer up to 10^9.
 -/
 
 namespace Collatz
@@ -130,67 +130,101 @@ theorem six_meets_three : step 6 = 3 := by
 theorem six_meets_five : iter 3 6 = 5 := by
   decide
 
-/-- True when `n` reaches 1 in fewer than `fuel` steps. -/
-def hitsOne : Nat → Nat → Bool
-  | 0, _ => false
-  | fuel + 1, n => if n = 1 then true else hitsOne fuel (step n)
+/-- True when a positive iterate of `n` is strictly below `target`, within `fuel` steps. -/
+def dropsBelow (fuel target n : Nat) : Bool :=
+  match fuel with
+  | 0 => false
+  | fuel + 1 =>
+    let m := step n
+    if m = 0 then false
+    else if m < target then true
+    else dropsBelow fuel target m
 
-/-- True when every `n` with `lo ≤ n < hi` reaches 1 in fewer than `fuel` steps. -/
-def hitsRange (fuel lo hi : Nat) : Bool :=
-  if hi ≤ lo then true
-  else if hitsOne fuel lo then hitsRange fuel (lo + 1) hi else false
-termination_by hi - lo
+/-- Checks `n`, `n + 4`, `n + 8`, … up through `bound`. -/
+def allDrop (fuel n bound : Nat) : Bool :=
+  if bound < n then true
+  else if dropsBelow fuel n n then allDrop fuel (n + 4) bound else false
+termination_by bound + 1 - n
 
-theorem hitsOne_reaches (fuel n : Nat) (h : hitsOne fuel n = true) : reaches n 1 := by
+theorem dropsBelow_reaches (fuel target n : Nat) (h : dropsBelow fuel target n = true) :
+    ∃ m, 0 < m ∧ m < target ∧ reaches n m := by
   induction fuel generalizing n with
-  | zero => simp [hitsOne] at h
+  | zero => simp [dropsBelow] at h
   | succ fuel ih =>
-    by_cases hn : n = 1
-    · exact ⟨0, by simp [iter, hn]⟩
-    · apply reaches_of_step
-      apply ih
-      simp only [hitsOne, hn] at h
-      exact h
+    rw [dropsBelow] at h
+    by_cases hz : step n = 0
+    · simp [hz] at h
+    · by_cases hlt : step n < target
+      · simp [hz, hlt] at h
+        exact ⟨step n, by omega, hlt, ⟨1, by simp [iter]⟩⟩
+      · simp [hz, hlt] at h
+        obtain ⟨m, hm0, hm, hr⟩ := ih (step n) h
+        exact ⟨m, hm0, hm, reaches_of_step hr⟩
 
-theorem hitsRange_hits (fuel lo hi n : Nat)
-    (h : hitsRange fuel lo hi = true) (hlo : lo ≤ n) (hhi : n < hi) :
-    hitsOne fuel n = true := by
-  induction hdiff : hi - lo generalizing lo n with
-  | zero =>
-    have : hi ≤ lo := Nat.sub_eq_zero_iff_le.mp hdiff
-    omega
-  | succ d ih =>
-    rw [hitsRange] at h
-    have hnot : ¬ hi ≤ lo := by omega
-    simp only [hnot, ite_false] at h
-    by_cases hhead : hitsOne fuel lo = true
-    · simp only [hhead, ite_true] at h
-      by_cases hn : n = lo
-      · simpa [hn] using hhead
-      · exact ih (lo + 1) n h (by omega) hhi (by omega)
-    · simp only [hhead] at h
+theorem allDrop_drops (fuel start bound m : Nat)
+    (h : allDrop fuel start bound = true)
+    (hlo : start ≤ m) (hle : m ≤ bound) (hmod : (m - start) % 4 = 0) :
+    dropsBelow fuel m m = true := by
+  rw [allDrop] at h
+  by_cases hge : bound < start
+  · omega
+  · simp only [hge, ite_false] at h
+    by_cases hd : dropsBelow fuel start start = true
+    · simp only [hd, ite_true] at h
+      by_cases hm : m = start
+      · simpa [hm] using hd
+      · exact allDrop_drops fuel (start + 4) bound m h (by omega) hle (by omega)
+    · simp only [hd] at h
       cases h
+termination_by bound + 1 - start
+decreasing_by
+  omega
 
 /-
-The longest unaccelerated path for a positive integer up to 10^6 has 524
-steps, at 837799. `hitsOne` spends one unit of fuel observing the final 1,
-so the certificate uses 525. It is evaluated by compiling `hitsRange` and running it.
+An even number halves. Every `4s+1` greater than 1 reaches the smaller number
+`3s+1` in three steps. The numbers that remain are congruent to 3 mod 4.
+Up to 10^9, the longest such descent has 644 steps, at 217740015.
+The certificate is evaluated by compiling `allDrop` and running it.
 -/
-theorem le_million_hits : hitsRange 525 1 (10 ^ 6 + 1) = true := by
+theorem reaches_one_of_drop_certificate
+    (fuel bound : Nat) (hcert : allDrop fuel 3 bound = true)
+    (n : Nat) (h0 : 0 < n) (hle : n ≤ bound) : reaches n 1 := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    by_cases heven : n % 2 = 0
+    · have hlt : n / 2 < n := Nat.div_lt_self h0 (by decide)
+      have hpos : 0 < n / 2 := Nat.div_pos_iff.mpr ⟨by decide, by omega⟩
+      exact reaches_of_step <| by
+        simpa [step, heven] using ih (n / 2) hlt hpos (by omega)
+    · by_cases hone : n = 1
+      · exact ⟨0, by simp [iter, hone]⟩
+      · by_cases hmod : n % 4 = 1
+        · have hs : n = 4 * (n / 4) + 1 := by omega
+          have hsmall : 3 * (n / 4) + 1 < n := by omega
+          have hpos : 0 < 3 * (n / 4) + 1 := by omega
+          have hrec := ih (3 * (n / 4) + 1) hsmall hpos (by omega)
+          have hiter := class_four_s_plus_one (n / 4)
+          rw [← hs] at hiter
+          exact reaches_trans ⟨3, hiter⟩ hrec
+        · have hdrop :=
+            allDrop_drops fuel 3 bound n hcert (by omega) hle (by omega)
+          obtain ⟨m, hm0, hm, hr⟩ := dropsBelow_reaches fuel n n hdrop
+          exact reaches_trans hr (ih m hm hm0 (by omega))
+
+theorem le_billion_drops : allDrop 644 3 (10 ^ 9) = true := by
   native_decide
 
-theorem positive_le_million_reaches_one (n : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 6) :
+theorem positive_le_billion_reaches_one (n : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 9) :
     reaches n 1 :=
-  hitsOne_reaches 525 n
-    (hitsRange_hits 525 1 (10 ^ 6 + 1) n le_million_hits (by omega) (by omega))
+  reaches_one_of_drop_certificate 644 (10 ^ 9) le_billion_drops n h0 hle
 
-theorem le_million_ray_reaches_one (n k : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 6) :
+theorem le_billion_ray_reaches_one (n k : Nat) (h0 : 0 < n) (hle : n ≤ 10 ^ 9) :
     reaches (n * 2 ^ k) 1 :=
-  reaches_one_of_kernel (positive_le_million_reaches_one n h0 hle) k
+  reaches_one_of_kernel (positive_le_billion_reaches_one n h0 hle) k
 
-theorem reaches_one_through_le_million {a n : Nat} (h0 : 0 < n) (hle : n ≤ 10 ^ 6)
+theorem reaches_one_through_le_billion {a n : Nat} (h0 : 0 < n) (hle : n ≤ 10 ^ 9)
     (h : reaches a n) : reaches a 1 :=
-  reaches_trans h (positive_le_million_reaches_one n h0 hle)
+  reaches_trans h (positive_le_billion_reaches_one n h0 hle)
 
 /-- `4s+1` reaches 1 whenever `3s+1` does. Three steps carry the first onto the second. -/
 theorem class_four_reaches_one {s : Nat} (h : reaches (3 * s + 1) 1) :
@@ -200,7 +234,7 @@ theorem class_four_reaches_one {s : Nat} (h : reaches (3 * s + 1) 1) :
 /-- `1025` meets `769` in three steps. -/
 theorem reaches_1025 : reaches 1025 1 := by
   have h : iter 3 1025 = 769 := by decide
-  exact reaches_one_through_le_million (by omega) (by omega) ⟨3, h⟩
+  exact reaches_one_through_le_billion (by omega) (by omega) ⟨3, h⟩
 
 /-- `1365 = 4 * 341 + 1` meets `2^10` by the `4s+1` rule. -/
 theorem reaches_1365 : reaches 1365 1 := by
