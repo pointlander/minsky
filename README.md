@@ -26,6 +26,15 @@ go run .
 go build -o minsky .
 ```
 
+The Lean 4 proofs are in `lean/`. `lean/lean-toolchain` pins Lean 4.37.1, and elan supplies that compiler to `lake`.
+
+```sh
+cd lean
+lake build
+```
+
+`lake build CollatzMinus` checks the `3n-1` file. `lake build CollatzAttract` checks ordinary Collatz, including the scan up to `10^9`. The section below says what each file proves.
+
 ## Encoding
 
 A counter program uses `inc`, `jzdec`, `jmp`, and `halt`. `registers` names the counters in prime order: the first name is the exponent of 2, the second of 3, then 5, 7, and so on.
@@ -203,3 +212,65 @@ f(n) = 1/2 + 1/(n+1)
 | 999999 | 500000 | `1/2` |
 
 `factors.png` draws `3n+1` for the 171 odd `n` with `3n` below 1024. The last of those is `n = 341`, so the share on the plot is the curve at `T = 171`. At one million, `T = 500000` is even and the share has met 1/2. The curve one odd input earlier is `1/2 + 1/999998`.
+
+## Lean proofs
+
+`lean/CollatzAttract.lean` and `lean/CollatzMinus.lean` are Lean 4 libraries. An even number is halved. An odd number goes to `3n+1` in the first file and to `3n-1` in the second. The step is the unaccelerated one: one halving, or one `3n±1`, at a time.
+
+Install elan so that `lake` is on `PATH`. From `lean/`, Lake reads `lean-toolchain` and uses Lean 4.37.1.
+
+```sh
+cd lean
+lake build
+```
+
+That checks both libraries. The build is the run. Lake typechecks every theorem, and `native_decide` compiles and executes the finite certificate in `CollatzAttract.lean`.
+
+```sh
+lake build CollatzMinus
+lake build CollatzAttract
+```
+
+`CollatzMinus` is the quick library. `CollatzAttract` checks every positive integer up to `10^9`. The first build of that target runs the descent scan described below. On the machine where the proof was written, that scan took about 14 minutes. Later builds reuse `lean/.lake/`.
+
+### Reaching 1
+
+`CollatzAttract.lean` is the ordinary step. The cycle `1 -> 4 -> 2 -> 1` is a periodic orbit. The theorems pull infinite families onto one tail, and they show which positive integers reach 1.
+
+`five_sequence` sends 5 along `16, 8, 4, 2, 1`. `five_ray_reaches_one` does the same for every `5 * 2^k`: `k` halvings reach 5, and that tail follows. `three_meets_five` is the path `3 -> 10 -> 5`. `six_meets_three` is the single step from 6 to 3.
+
+`positive_le_billion_reaches_one` says every positive `n ≤ 10^9` reaches 1. `le_billion_ray_reaches_one` extends that to every `n * 2^k` with `0 < n ≤ 10^9`, which is every positive integer whose odd part is at most `10^9`. `reaches_one_through_le_billion` says that an integer which reaches one of those also reaches 1. Past the bound, `reaches_1025` meets 769 in three steps, and `reaches_1365` is `1365 = 4 * 341 + 1`, which meets `2^10`.
+
+The induction halves an even number. Every `4s+1` greater than 1 reaches the smaller number `3s+1` in three steps (`class_four_s_plus_one`). What remains is `n ≡ 3 (mod 4)`. For each of those, `dropsBelow` follows the trajectory until a positive value is strictly below the start. Up to `10^9` the longest such descent has 644 steps, at 217740015. There are 250,000,000 such starts, from 3 through 999999999. `le_billion_drops` is
+
+```text
+allDrop 644 3 (10 ^ 9) = true
+```
+
+and `native_decide` proves it by compiling `allDrop` and running it. `reaches_one_of_drop_certificate` turns that Boolean into the statement that every positive `n ≤ 10^9` reaches 1.
+
+### The 3n-1 step
+
+`CollatzMinus.lean` sends an odd number to `3n-1`. Reaching 1 means entering the cycle `1 -> 2 -> 1`. Two other cycles avoid 1. The first has period 5:
+
+```text
+5 -> 14 -> 7 -> 20 -> 10 -> 5
+```
+
+The second has period 18 and passes through 17. `five_cycle` and `seventeen_cycle` close those loops, and `five_avoids` and `seventeen_avoids` check that 1 is absent from each period. `five_misses` and `seventeen_misses` follow.
+
+`five_ray_misses` and `seventeen_ray_misses` say that every `5 * 2^k` and every `17 * 2^k` misses 1. Halving carries a term down to its odd kernel, and the kernel stays on a cycle that avoids 1. `rays_disjoint` says the families share no term: after cancelling the common power of 2, the odd parts 5 and 17 are different.
+
+`five_ray_infinitely_separated` takes an arbitrary bound `N` and the pair `5 * 2^N`, `5 * 2^(N+1)`. Both miss 1, both reach 5, and `five_ray_gap` is the distance `5 * 2^N`, which is greater than `N`. `basins_infinitely_separated` takes `5 * 2^N` and `17 * 2^N`. One reaches 5 and the other reaches 17. `basin_gap` is `12 * 2^N`, again greater than `N`.
+
+### Two-factor shares
+
+For an odd input, `factors_disagree` says that `3n+1` and `3n-1` give different answers to "at least two factors of 2". `plus_at_least_two` and `plus_one_factor` place the `3n+1` answers on the two odd classes: at least two factors when `n ≡ 1 (mod 4)`, and exactly one when `n ≡ 3 (mod 4)`. `minus_at_least_two` and `minus_one_factor` swap those classes for `3n-1`.
+
+Count the odd inputs `1, 3, …, 2T-1`. `countPlus` counts the `3n+1` values with at least two factors of 2, and `countMinus` counts the same for `3n-1`. `countPlus_eq` is `ceil(T/2)`. `countMinus_eq` is `floor(T/2)`. `counts_differ` says the numerators differ by `T % 2`, so by 0 or by 1.
+
+`shares_equal_half` says both shares equal `1/2` when `T` is even and positive. When `T` is odd, `plus_share_above_half` is `1/2 + 1/(2T)` and `minus_share_below_half` is `1/2 - 1/(2T)`. `share_difference` is `(T % 2) / T`.
+
+The same classes say which odd numbers climb. Under `3n-1`, `minus_climbs` sends `n = 4k+1` with `k > 0` to `6k+1` in two steps, and `6k+1` is larger than `n`. `minus_drops` sends `n = 4k+3` to `3k+2` in three steps, and `3k+2` is smaller than `n`. 5 and 17 are in the climbing class: `five_climbs` reaches 7, `seventeen_climbs` reaches 25, and each of `3*5-1` and `3*17-1` has one factor of 2. Under `3n+1` those numbers drop. `five_plus_drops` carries 5 to 4 in three steps, and `seventeen_plus_drops` carries 17 to 13. `five_plus_factors` says `3*5+1 = 16` has four factors of 2. `seventeen_plus_factors` says `3*17+1 = 52` has two.
+
+`shares_support_separation` states the comparison used by the separation theorems. For every positive `T`, the two shares differ by `(T % 2) / T`, while `5 * 2^T` and `12 * 2^T` are both larger than `T`. Both residue classes keep density `1/2` on every even count of odd inputs, and 5 and 17 stay in the class that climbs under `3n-1`.
