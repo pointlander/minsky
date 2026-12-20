@@ -62,6 +62,8 @@ func main() {
 		err = cmdCollatz(os.Args[2:])
 	case "factors":
 		err = cmdFactors(os.Args[2:])
+	case "primes":
+		err = cmdPrimes(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -96,6 +98,7 @@ Usage:
   minsky collatz N               code of one positive integer
   minsky factors                 factors of 2 in n+1 for multiples of 3 below 1024
   minsky factors N               factors of 2 in N+1, when 3 divides N
+  minsky primes                  for each prime P below 100, how many n below 1024 reach 1 under P*n+1
 
   -list     print the one-register program
   -limit N  maximum one-register steps (default %d)
@@ -132,6 +135,11 @@ surveys every n below 1024.
 factors counts how many times 2 divides n+1 when 3 divides n. With no
 argument it surveys every positive multiple of 3 below 1024, then the
 256 consecutive multiples from 3 through 768.
+
+primes applies even → n/2, odd → P*n+1 for every prime P below 100.
+It counts how many starts below 1024 hit 1. A repeating value is another
+cycle. For P = 2 the odd part increases, so only powers of 2 hit 1.
+A trajectory that passes the bit ceiling is unresolved.
 `, defaultLimit)
 }
 
