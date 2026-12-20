@@ -1,6 +1,9 @@
 name = "collatz"
 version = "0.1.0"
-defaultTargets = ["CollatzAttract"]
+defaultTargets = ["CollatzAttract", "CollatzMinus"]
 
 [[lean_lib]]
 name = "CollatzAttract"
+
+[[lean_lib]]
+name = "CollatzMinus"
