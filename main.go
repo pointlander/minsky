@@ -64,6 +64,8 @@ func main() {
 		err = cmdFactors(os.Args[2:])
 	case "primes":
 		err = cmdPrimes(os.Args[2:])
+	case "lfsr":
+		err = cmdLFSR(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -99,6 +101,7 @@ Usage:
   minsky factors                 factors of 2 in n+1 for multiples of 3 below 1024
   minsky factors N               factors of 2 in N+1, when 3 divides N
   minsky primes                  for each prime P below 100, how many n below 1024 reach 1 under P*n+1
+  minsky lfsr                    cycle count of every 8-bit LFSR
 
   -list     print the one-register program
   -limit N  maximum one-register steps (default %d)
@@ -140,6 +143,10 @@ primes applies even → n/2, odd → P*n+1 for every prime P below 100.
 It counts how many starts below 1024 hit 1. A repeating value is another
 cycle. For P = 2 the odd part increases, so only powers of 2 hit 1.
 A trajectory that passes the bit ceiling is unresolved.
+
+lfsr counts the cycles of every 8-bit linear feedback shift register.
+The mask is the low byte of a monic polynomial of degree 8. The zero
+state is a cycle of length 1 for every mask.
 `, defaultLimit)
 }
 
