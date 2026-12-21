@@ -66,6 +66,8 @@ func main() {
 		err = cmdPrimes(os.Args[2:])
 	case "lfsr":
 		err = cmdLFSR(os.Args[2:])
+	case "lwe":
+		err = cmdLWE(os.Args[2:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -102,6 +104,8 @@ Usage:
   minsky factors N               factors of 2 in N+1, when 3 divides N
   minsky primes                  for each prime P below 100, how many n below 1024 reach 1 under P*n+1
   minsky lfsr                    cycle count of every 8-bit LFSR
+  minsky lwe                     encrypt and decrypt a message with learning with errors
+  minsky lwe MSG                 encrypt and decrypt MSG
 
   -list     print the one-register program
   -limit N  maximum one-register steps (default %d)
@@ -147,6 +151,11 @@ A trajectory that passes the bit ceiling is unresolved.
 lfsr counts the cycles of every 8-bit linear feedback shift register.
 The mask is the low byte of a monic polynomial of degree 8. The zero
 state is a cycle of length 1 for every mask.
+
+lwe runs Regev public-key encryption. The public key is a matrix A and
+a vector b = A s + e, with a small error e. A fresh key encrypts the
+message and the matching secret decrypts it. With no message it uses
+"learning with errors".
 `, defaultLimit)
 }
 
