@@ -7,6 +7,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -71,12 +72,91 @@ func cmdLFSR(args []string) error {
 	if err := parseCmd(fs, args); err != nil {
 		return err
 	}
-	if len(fs.Args()) != 0 {
-		usage()
-		return fmt.Errorf("lfsr takes no arguments")
+	rest := fs.Args()
+	if len(rest) == 0 {
+		fmt.Print(SurveyLFSR().Report())
+		return nil
 	}
-	fmt.Print(SurveyLFSR().Report())
+	if rest[0] != "graph" || len(rest) > 2 {
+		usage()
+		return fmt.Errorf("lfsr graph writes one directed graph")
+	}
+	path := "lfsr-graph.dot"
+	if len(rest) == 2 {
+		path = rest[1]
+	}
+	g := BuildLFSRStateGraph()
+	if err := os.WriteFile(path, []byte(g.DOT()), 0o644); err != nil {
+		return err
+	}
+	fmt.Print(g.Summary())
+	fmt.Printf("wrote %s\n", path)
 	return nil
+}
+
+// LFSRStateGraph is one directed graph. Each state from 0 through 255
+// appears once. An edge s → t exists when at least one mask from 0
+// through 255 sends s to t.
+type LFSRStateGraph struct {
+	Succ [256][]byte
+}
+
+// BuildLFSRStateGraph unions the successor of every 8-bit LFSR.
+func BuildLFSRStateGraph() *LFSRStateGraph {
+	var present [256][256]bool
+	for mask := 0; mask < 256; mask++ {
+		for state := 0; state < 256; state++ {
+			next := lfsrStep(byte(state), byte(mask))
+			present[state][next] = true
+		}
+	}
+	g := &LFSRStateGraph{}
+	for state := 0; state < 256; state++ {
+		for next := 0; next < 256; next++ {
+			if present[state][next] {
+				g.Succ[state] = append(g.Succ[state], byte(next))
+			}
+		}
+	}
+	return g
+}
+
+// Edges is the number of directed edges.
+func (g *LFSRStateGraph) Edges() int {
+	n := 0
+	for _, succ := range g.Succ {
+		n += len(succ)
+	}
+	return n
+}
+
+// Summary describes the single state graph.
+func (g *LFSRStateGraph) Summary() string {
+	var b strings.Builder
+	b.WriteString("One directed graph of the 8-bit LFSRs\n\n")
+	b.WriteString("Each node is one state, from 0 through 255.\n")
+	b.WriteString("State s points to t when some mask from 0 through 255 steps s to t.\n\n")
+	fmt.Fprintf(&b, "nodes: %d\n", len(g.Succ))
+	fmt.Fprintf(&b, "edges: %d\n\n", g.Edges())
+	b.WriteString("A state below 128 has its high bit clear, so every mask shifts it\n")
+	b.WriteString("to state<<1. A state of 128 or more has its high bit set, so the\n")
+	b.WriteString("256 masks send it to all 256 states.\n")
+	return b.String()
+}
+
+// DOT is the graph in Graphviz form. Node sN is state N.
+func (g *LFSRStateGraph) DOT() string {
+	var b strings.Builder
+	b.WriteString("digraph lfsr {\n")
+	b.WriteString("  label=\"8-bit LFSR states 0 through 255\";\n")
+	b.WriteString("  rankdir=LR;\n")
+	for state, succ := range g.Succ {
+		for _, next := range succ {
+			fmt.Fprintf(&b, "  s%d -> s%d;\n", state, next)
+		}
+	}
+	b.WriteString("}\n")
+	return b.String()
 }
 
 // lfsrStep multiplies the state by x in GF(2)[x] / (x^8 + mask).

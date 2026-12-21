@@ -104,6 +104,7 @@ Usage:
   minsky factors N               factors of 2 in N+1, when 3 divides N
   minsky primes                  for each prime P below 100, how many n below 1024 reach 1 under P*n+1
   minsky lfsr                    cycle count of every 8-bit LFSR
+  minsky lfsr graph              one directed graph of states 0 through 255
   minsky lwe                     encrypt and decrypt a message with learning with errors
   minsky lwe MSG                 encrypt and decrypt MSG
 
@@ -150,7 +151,9 @@ A trajectory that passes the bit ceiling is unresolved.
 
 lfsr counts the cycles of every 8-bit linear feedback shift register.
 The mask is the low byte of a monic polynomial of degree 8. The zero
-state is a cycle of length 1 for every mask.
+state is a cycle of length 1 for every mask. lfsr graph writes one
+directed graph, lfsr-graph.dot. Each state from 0 through 255 is one
+node, and it points to every state some mask can reach in one step.
 
 lwe runs Regev public-key encryption. The public key is a matrix A and
 a vector b = A s + e, with a small error e. A fresh key encrypts the

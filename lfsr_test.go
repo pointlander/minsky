@@ -4,7 +4,10 @@
 
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLFSRStepAndKnownCycles(t *testing.T) {
 	if lfsrStep(0, 0x1d) != 0 {
@@ -94,4 +97,35 @@ func lfsrCovers(mask byte) bool {
 		}
 	}
 	return true
+}
+
+func TestLFSRStateGraph(t *testing.T) {
+	g := BuildLFSRStateGraph()
+	if g.Edges() != 128+128*256 {
+		t.Fatalf("edges %d", g.Edges())
+	}
+	for state := 0; state < 256; state++ {
+		succ := g.Succ[state]
+		if state < 128 {
+			if len(succ) != 1 || succ[0] != byte(state<<1) {
+				t.Fatalf("state %d -> %v", state, succ)
+			}
+			continue
+		}
+		if len(succ) != 256 {
+			t.Fatalf("state %d has %d successors", state, len(succ))
+		}
+		for next, got := range succ {
+			if int(got) != next {
+				t.Fatalf("state %d successor %d", state, got)
+			}
+		}
+	}
+	dot := g.DOT()
+	if !strings.Contains(dot, "s0 -> s0;\n") || !strings.Contains(dot, "s1 -> s2;\n") {
+		t.Fatal("dot edges")
+	}
+	if strings.Count(dot, "->") != g.Edges() {
+		t.Fatalf("dot edges %d", strings.Count(dot, "->"))
+	}
 }
