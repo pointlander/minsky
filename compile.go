@@ -413,7 +413,7 @@ func runBoth(two Program, oneProg OneProgram, rr, ss *big.Int, limit uint64) (Re
 			return reg, steps, nil
 		}
 		if steps >= limit {
-			return Register{}, steps, fmt.Errorf("step limit %d exceeded at pc %d", limit, pc)
+			return Register{}, steps, &StepLimitError{Limit: limit, Steps: steps, PC: pc}
 		}
 		npc, err := stepTwo(in2, rr, ss)
 		if err != nil {

@@ -188,7 +188,7 @@ func RunOne(p OneProgram, start Register, limit uint64) (Register, uint64, int, 
 			return reg, steps, pc, nil
 		}
 		if steps >= limit {
-			return Register{}, steps, pc, fmt.Errorf("step limit %d exceeded at pc %d", limit, pc)
+			return Register{}, steps, pc, &StepLimitError{Limit: limit, Steps: steps, PC: pc}
 		}
 		switch in.Op {
 		case Mul2:
@@ -241,7 +241,7 @@ func RunInteger(p OneProgram, start *big.Int, limit uint64) (*big.Int, uint64, i
 			return R, steps, pc, nil
 		}
 		if steps >= limit {
-			return nil, steps, pc, fmt.Errorf("step limit %d exceeded at pc %d", limit, pc)
+			return nil, steps, pc, &StepLimitError{Limit: limit, Steps: steps, PC: pc}
 		}
 		switch in.Op {
 		case Mul2:

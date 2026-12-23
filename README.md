@@ -68,6 +68,8 @@ minsky run FILE [name=N ...]   compile a register program and run it
 minsky one FILE                run a section 14.2 program
 minsky collatz                 codes for every n below 1024
 minsky collatz N               code of one positive integer
+minsky lwe                     encrypt and decrypt with learning with errors
+minsky lwe MSG                 encrypt and decrypt MSG
 ```
 
 Flags go before the program.
@@ -212,6 +214,31 @@ f(n) = 1/2 + 1/(n+1)
 | 999999 | 500000 | `1/2` |
 
 `factors.png` draws `3n+1` for the 171 odd `n` with `3n` below 1024. The last of those is `n = 341`, so the share on the plot is the curve at `T = 171`. At one million, `T = 500000` is even and the share has met 1/2. The curve one odd input earlier is `1/2 + 1/999998`.
+
+## Learning with errors
+
+`minsky lwe` encrypts a message with Regev's public-key scheme. The public key is a uniform matrix A and a vector b = A s + e over Z_q. A bit μ is encrypted with a uniform r in {0, 1}^m as u = Aᵀ r and v = ⟨b, r⟩ + μ ⌊q/2⌋. Decryption removes ⟨s, u⟩. What remains is μ ⌊q/2⌋ plus the noise ⟨e, r⟩. Each error coordinate is at most 1 in absolute value and each coordinate of r is 0 or 1, so the noise is at most m. These parameters keep m < q/4, and the bit is the closer of 0 and ⌊q/2⌋.
+
+The sizes are a demonstration. They are not a cryptographic security level.
+
+### Bounded halting
+
+A value enters the scheme only when a bounded halting oracle accepts it. The oracle is the register machine with a public step bound. On input x it runs
+
+```text
+registers x
+loop: jzdec x, done
+      jmp loop
+done: halt
+```
+
+`jmp` is removed before the run, so the conditional decrement branches to itself. The program reaches halt in x + 1 steps: x decrements, then the zero test. The bound is part of the question. The machine stops when the bound is met and answers no. A program that would halt on a later step is a negative answer.
+
+The default bound on a secret coordinate is q. Every residue in Z_q then halts, and s stays uniform in Z_q. `-bound N` keeps the residues whose countdown fits. Those are 0 through N − 1, and s is uniform on that set. N = 1 leaves only 0.
+
+An error coordinate is drawn from {−1, 0, 1}. The oracle counts down its absolute value with bound 2, which accepts 0 and 1. Each encryption bit is the same question. Decryption asks the secret's questions again, then reads the bit.
+
+The same countdown lowers onto the one-register machine. A step there is a multiplication or a conditional division. LWE asks the counter machine, where each step of this program is one conditional decrement.
 
 ## Lean proofs
 

@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"math/big"
 	"testing"
 )
 
@@ -106,7 +107,91 @@ func TestLWERejectsBadInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains([]byte(text), []byte("decrypted: hello\n")) {
-		t.Fatalf("report:\n%s", text)
+	for _, part := range []string{
+		"decrypted: hello\n",
+		"halting bound = 3329.",
+		"bounded halting oracle",
+		"jzdec x, done",
+		"uniform in Z_q.",
+	} {
+		if !bytes.Contains([]byte(text), []byte(part)) {
+			t.Fatalf("report missing %q:\n%s", part, text)
+		}
 	}
+}
+
+func TestLWEHaltingBound(t *testing.T) {
+	if _, _, err := LWEKeygenBound(rand.Reader, 0); err == nil {
+		t.Fatal("bound 0")
+	}
+	pk, sk, err := LWEKeygenBound(rand.Reader, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range sk.S {
+		if v != 0 {
+			t.Fatalf("coordinate %d is %d", i, v)
+		}
+	}
+	msg := []byte("zero secret")
+	ct, err := LWEEncrypt(rand.Reader, pk, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := LWEDecrypt(sk, ct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, msg) {
+		t.Fatalf("got %q", got)
+	}
+
+	_, sk, err = LWEKeygenBound(rand.Reader, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range sk.S {
+		if v >= 4 {
+			t.Fatalf("coordinate %d is %d", i, v)
+		}
+		ans, err := BoundedHalt(mustCountdown(t), []*big.Int{nat(int64(v))}, sk.Bound)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ans.Halted || ans.Steps != uint64(v)+1 {
+			t.Fatalf("coordinate %d steps %d", i, ans.Steps)
+		}
+	}
+	sk.S[0] = 4
+	if _, err := LWEDecrypt(sk, ct); err == nil {
+		t.Fatal("coordinate past the bound decrypted")
+	}
+	sk.S[0] = uint16(lweModulus)
+	if _, err := LWEDecrypt(sk, ct); err == nil {
+		t.Fatal("coordinate outside Z_q decrypted")
+	}
+}
+
+func TestLWESmallWitness(t *testing.T) {
+	p := mustCountdown(t)
+	for _, x := range []int{0, 1} {
+		if err := lweAccept(p, x, lweSmallBound); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := lweAccept(p, 2, lweSmallBound); err == nil {
+		t.Fatal("2 halts within 2 steps")
+	}
+	if err := lweAccept(p, -1, lweSmallBound); err == nil {
+		t.Fatal("negative witness")
+	}
+}
+
+func mustCountdown(t *testing.T) Program {
+	t.Helper()
+	p, err := Parse(countdownSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

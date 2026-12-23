@@ -5,8 +5,8 @@
 package main
 
 import (
+	"errors"
 	"math/big"
-	"strings"
 	"testing"
 )
 
@@ -235,7 +235,8 @@ loop: inc x
       jmp loop
 `
 	_, err := Execute(src, []Binding{{Name: "x", Value: nat(0)}}, 50)
-	if err == nil || !strings.Contains(err.Error(), "step limit") {
+	var lim *StepLimitError
+	if !errors.As(err, &lim) || lim.Limit != 50 {
 		t.Fatalf("got %v", err)
 	}
 }

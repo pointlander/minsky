@@ -66,7 +66,7 @@ func Run(p Program, in []*big.Int, limit uint64) ([]*big.Int, uint64, int, error
 			return regs, steps, pc, nil
 		}
 		if steps >= limit {
-			return nil, steps, pc, fmt.Errorf("step limit %d exceeded at pc %d", limit, pc)
+			return nil, steps, pc, &StepLimitError{Limit: limit, Steps: steps, PC: pc}
 		}
 		switch in.Op {
 		case OpInc:
@@ -116,6 +116,20 @@ func validate(p Program, nreg int) error {
 		}
 	}
 	return nil
+}
+
+// StepLimitError means a run stopped because the step bound was met
+// before halt. Runners return it as an error. BoundedHalt reads it as
+// the negative answer of a time-bounded halting question: the program
+// may still halt on a later step.
+type StepLimitError struct {
+	Limit uint64
+	Steps uint64
+	PC    int
+}
+
+func (e *StepLimitError) Error() string {
+	return fmt.Sprintf("step limit %d exceeded at pc %d", e.Limit, e.PC)
 }
 
 // firstPrimes returns the first n primes. n == 0 returns nil.

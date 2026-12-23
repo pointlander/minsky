@@ -106,6 +106,7 @@ Usage:
   minsky lfsr                    cycle count of every 8-bit LFSR
   minsky lfsr graph              one directed graph of states 0 through 255
   minsky lwe                     encrypt and decrypt a message with learning with errors
+  minsky lwe -bound N            same, with halting bound N on each secret coordinate
   minsky lwe MSG                 encrypt and decrypt MSG
 
   -list     print the one-register program
@@ -156,9 +157,13 @@ directed graph, lfsr-graph.dot. Each state from 0 through 255 is one
 node, and it points to every state some mask can reach in one step.
 
 lwe runs Regev public-key encryption. The public key is a matrix A and
-a vector b = A s + e, with a small error e. A fresh key encrypts the
-message and the matching secret decrypts it. With no message it uses
-"learning with errors".
+a vector b = A s + e, with a small error e. Each secret coordinate is
+kept when the bounded halting oracle accepts it: the register machine
+counts the coordinate down and reaches halt within -bound steps
+(default q). Error coordinates and encryption bits are the same question
+with bound 2. A fresh key encrypts the message and the matching secret
+decrypts it, asking the secret's questions again. With no message it
+uses "learning with errors".
 `, defaultLimit)
 }
 
